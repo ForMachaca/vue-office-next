@@ -43,6 +43,11 @@ describe('VueOfficePdf PDF.js 隔离', () => {
       observe() {}
       disconnect() {}
     })
+    vi.stubGlobal('IntersectionObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
     pdfMocks.pdfDocument.numPages = 1
     pdfMocks.getDocument.mockReset()
     pdfMocks.getDocument.mockReturnValue({

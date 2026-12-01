@@ -62,7 +62,8 @@ describe('VueOfficePdf 构建隔离', () => {
     expect(relativeFiles.some((file) => /^chunks\/pdf-.*\.js$/.test(file))).toBe(
       true
     )
-    expect(relativeFiles.filter((file) => file.includes('pdf.worker'))).toEqual([
+    expect(relativeFiles.filter((file) => file.includes('pdf.worker')).sort()).toEqual([
+      'compat/assets/pdf.worker.legacy.min.js',
       'compat/assets/pdf.worker.min.js'
     ])
     const worker = await readFile(resolve(libDirectory, 'compat/assets/pdf.worker.min.js'), 'utf8')
@@ -133,8 +134,10 @@ describe('VueOfficePdf 构建隔离', () => {
     expect(compatJavascript).not.toContain('globalThis.pdfjsLib')
     expect(compatJavascript).not.toContain('/Users/')
     expect(compatEntry).not.toContain('.workerPort')
+    expect(relativeFiles).not.toContain('compat/assets/class-static-block-probe.js')
+    expect(compatEntry).not.toContain('assets/pdf.worker.min.js')
     expect(compatEntry).toContain(
-      'new URL("assets/pdf.worker.min.js", import.meta.url).href'
+      'new URL("assets/pdf.worker.legacy.min.js", import.meta.url).href'
     )
   })
 

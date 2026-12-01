@@ -11,7 +11,7 @@ vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
 }))
 
 vi.mock('virtual:pdfjs-worker-url', () => ({
-  default: '/assets/pdf.worker.min.mjs'
+  default: '/assets/pdf.worker.legacy.min.js'
 }))
 
 vi.mock('virtual:pdfjs-resources', () => ({
@@ -45,7 +45,7 @@ describe('PDF.js compat runtime', () => {
     const second = await loadPdfjsLib()
 
     expect(first).toBe(second)
-    expect(runtimeMocks.globalWorkerOptions.workerSrc).toBe('/assets/pdf.worker.min.mjs')
+    expect(runtimeMocks.globalWorkerOptions.workerSrc).toBe('/assets/pdf.worker.legacy.min.js')
     expect(runtimeMocks.globalWorkerOptions.workerPort).toBeUndefined()
   })
 

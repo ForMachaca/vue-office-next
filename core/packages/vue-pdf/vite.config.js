@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, transformWithEsbuild } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -57,19 +57,32 @@ function emitTypes() {
   };
 }
 
-function emitPdfWorker(assetBaseDir) {
+function emitPdfWorker(assetBaseDir, isCompat = false) {
+  const fileName = isCompat ? 'pdf.worker.legacy.min.js' : 'pdf.worker.min.js';
   let workerReferenceId;
 
   return {
     name: 'emit-pdfjs-worker',
     apply: 'build',
-    buildStart() {
+    async buildStart() {
+      let source = isolatePdfjsWorker(readFileSync(pdfWorkerPath, 'utf8'));
+      if (isCompat) {
+        const polyfills = readFileSync(resolve(import.meta.dirname, 'src/runtime/legacy-worker-polyfills.js'), 'utf8');
+        const { code } = await transformWithEsbuild(polyfills + source, fileName, {
+          target: ['es2020', 'chrome80'],
+          format: 'esm',
+          keepNames: true,
+          minifySyntax: true,
+          minifyWhitespace: true
+        });
+        source = code;
+      }
       workerReferenceId = this.emitFile({
         type: 'asset',
         ...(assetBaseDir
-          ? { fileName: `${assetBaseDir}/pdf.worker.min.js` }
-          : { name: 'pdf.worker.min.js' }),
-        source: isolatePdfjsWorker(readFileSync(pdfWorkerPath, 'utf8'))
+          ? { fileName: `${assetBaseDir}/${fileName}` }
+          : { name: fileName }),
+        source
       });
     },
     resolveId(id) {
@@ -223,7 +236,7 @@ export default defineConfig(({ mode }) => {
       }
     },
     plugins: [
-      emitPdfWorker(isCompat ? 'assets' : 'compat/assets'),
+      emitPdfWorker(isCompat ? 'assets' : 'compat/assets', isCompat),
       emitPdfResources(isCompat ? 'assets' : 'compat/assets'),
       emitTypes(),
       isolatePdfjsGlobal(),

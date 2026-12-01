@@ -70,6 +70,7 @@ export default defineComponent({
         let loadingTask = null;
         let managedObjectUrl = null;
         let resizeObserver = null;
+        let renderedObserver = null;
         let documentVersion = 0;
         let layoutVersion = 0;
         let hasEmittedRendered = false;
@@ -167,6 +168,7 @@ export default defineComponent({
             }
             mountedPages.delete(pageNumber);
             cancelRender(entry);
+            renderedObserver?.unobserve(entry.canvas);
             entry.canvas.width = 0;
             entry.canvas.height = 0;
             entry.canvas.remove();
@@ -489,24 +491,43 @@ export default defineComponent({
             }
             canvas.style.cssText = entry.canvas.style.cssText;
             canvas.setAttribute('data-id', String(pageNumber));
+            renderedObserver.unobserve(entry.canvas);
             entry.canvas.replaceWith(canvas);
             entry.canvas.width = 0;
             entry.canvas.height = 0;
             entry.canvas = canvas;
             entry.rendered = true;
+            if (!hasEmittedRendered) {
+                renderedObserver.observe(canvas);
+            }
             emitRenderedIfReady();
         }
 
-        function emitRenderedIfReady() {
+        function emitRenderedIfReady(viewport) {
             if (hasEmittedRendered || mountedPages.size === 0) {
                 return;
             }
-            for (const entry of mountedPages.values()) {
+            const { offset, height } = viewport ?? getViewport();
+            const anchorPage = height === 0 ? findPageAtOffset(Math.max(0, offset)) : null;
+            for (const [pageNumber, entry] of mountedPages) {
                 if (!entry.rendered) {
+                    continue;
+                }
+                const index = pageNumber - 1;
+                const top = pageTops[index];
+                const isVisible = anchorPage === null
+                    ? top < offset + height && top + pageMetrics[index].height > offset
+                    : pageNumber === anchorPage;
+                if (isVisible) {
+                    emitRendered();
                     return;
                 }
             }
+        }
+
+        function emitRendered() {
             hasEmittedRendered = true;
+            renderedObserver.disconnect();
             emit('rendered');
         }
 
@@ -565,7 +586,7 @@ export default defineComponent({
             if (!pageJump) {
                 currentPage.value = findPageAtOffset(Math.max(0, viewport.offset + viewport.height * 0.35));
             }
-            emitRenderedIfReady();
+            emitRenderedIfReady(viewport);
         }
 
         function relayoutAndRender({ preserveScroll = false } = {}) {
@@ -624,6 +645,19 @@ export default defineComponent({
             const activeDocVersion = ++documentVersion;
             layoutVersion += 1;
             hasEmittedRendered = false;
+            renderedObserver?.disconnect();
+            renderedObserver = new IntersectionObserver((entries, observer) => {
+                if (observer !== renderedObserver || hasEmittedRendered) {
+                    return;
+                }
+                for (const { target, intersectionRatio } of entries) {
+                    const page = mountedPages.get(Number(target.dataset.id));
+                    if (intersectionRatio > 0 && page?.rendered && page.canvas === target) {
+                        emitRendered();
+                        return;
+                    }
+                }
+            }, { threshold: Number.EPSILON });
 
             onResizePdf.cancel();
             clearMountedPages();
@@ -868,6 +902,8 @@ export default defineComponent({
             window.removeEventListener('resize', onResizePdf);
             resizeObserver?.disconnect();
             resizeObserver = null;
+            renderedObserver?.disconnect();
+            renderedObserver = null;
             clearMountedPages();
             destroyActiveLoadingTask();
             destroyActiveDocument();

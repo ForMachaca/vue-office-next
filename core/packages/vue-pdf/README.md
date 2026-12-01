@@ -19,7 +19,7 @@ import VueOfficePdf from 'vue-office-pdf-isolated'
 app.component('VueOfficePdf', VueOfficePdf)
 ```
 
-Use the independent compat entry for Chromium 102/110 based browsers:
+Use the independent compat entry for older Chromium based browsers (Chromium 80 and later, see the compat notes below):
 
 ```ts
 import VueOfficePdf from 'vue-office-pdf-isolated/compat'
@@ -27,7 +27,7 @@ import VueOfficePdf from 'vue-office-pdf-isolated/compat'
 app.component('VueOfficePdf', VueOfficePdf)
 ```
 
-The component supports `src`, `requestOptions`, `staticFileUrl`, `options`, `defaultScale`, `rendered`/`error` events, and exposes `numPages`, `currentPage`, `userScale`, `rotation`, `setScale`, `getScale`, `setRotation`, `getRotation`, `scrollToPage`, `rerender`, and `save`. `rendered` fires once per document, when its first visible pages finish rendering; zooming, rotating, scrolling, resizing, and `rerender` do not emit it again.
+The component supports `src`, `requestOptions`, `staticFileUrl`, `options`, `defaultScale`, `rendered`/`error` events, and exposes `numPages`, `currentPage`, `userScale`, `rotation`, `setScale`, `getScale`, `setRotation`, `getRotation`, `scrollToPage`, `rerender`, and `save`. `rendered` fires once per document, as soon as a rendered page is visible, including when the preview is moved into view without scrolling or resizing.
 
 Override PDF.js document options through `options` when needed:
 
@@ -44,7 +44,7 @@ For the default entry, any custom `wasmUrl` / `cMapUrl` / `standardFontDataUrl` 
 
 With `useWorkerFetch: false` (bundled resources and the compat entry), PDF.js skips ICC color management (qcms) and renders ICC-based colors through their alternate color spaces. The package ships only the CMap, standard-font, and JBIG2/OpenJPEG WASM files that PDF.js loads in this mode; the no-WebAssembly JS fallback (`useWasm: false`, or a CSP that blocks WebAssembly) needs a custom `wasmUrl` directory that contains the `*_nowasm_fallback.js` files, so it is not available in the compat entry.
 
-The compat entry targets Chromium 102. Its main module is built for that target, and it shares the published PDF.js worker, CMap, WASM, and standard-font resources with the default entry. The compat entry resolves those resources relative to itself, does not use a public CDN, and overrides `cMapUrl`, `standardFontDataUrl`, `wasmUrl`, `useWorkerFetch`, and `BinaryDataFactory` options to preserve that self-contained boundary.
+The compat entry's main module is built for Chromium 102. It loads `pdf.worker.legacy.min.js`, the PDF.js worker transpiled for Chromium 80 with `Object.hasOwn`, `at`, and `String.prototype.replaceAll` polyfilled. PDF.js's main-thread fallback loads the same file. On Chromium versions older than 102 the host must transpile the compat entry for its own target and provide the APIs that PDF.js uses on the main thread (`structuredClone`, `Object.hasOwn`, `Array.prototype.at` / `findLast`, `String.prototype.replaceAll`). The compat entry shares CMap, WASM, and standard-font resources with the default entry. It resolves them relative to itself, does not use a public CDN, and overrides `cMapUrl`, `standardFontDataUrl`, `wasmUrl`, `useWorkerFetch`, and `BinaryDataFactory` options to preserve that self-contained boundary.
 
 Customize the viewer backdrop via the `--vue-office-pdf-bg` CSS custom property (defaults to `#f2f3f5`).
 

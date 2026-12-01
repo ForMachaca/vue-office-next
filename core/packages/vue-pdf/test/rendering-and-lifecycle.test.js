@@ -81,10 +81,19 @@ function mockInnerViewport(scroller, width = 420) {
 describe('VueOfficePdf 渲染、缩放与生命周期', () => {
   let app
   let container
+  let reportVisibleCanvas
 
   beforeEach(() => {
     vi.stubGlobal('ResizeObserver', class {
       observe() {}
+      disconnect() {}
+    })
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        reportVisibleCanvas = (target) => callback([{ target, intersectionRatio: 1 }], this)
+      }
+      observe() {}
+      unobserve() {}
       disconnect() {}
     })
     pdfMocks.getDocument.mockReset()
@@ -98,6 +107,7 @@ describe('VueOfficePdf 渲染、缩放与生命周期', () => {
     app = undefined
     container?.remove()
     container = undefined
+    reportVisibleCanvas = undefined
     vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -253,6 +263,96 @@ describe('VueOfficePdf 渲染、缩放与生命周期', () => {
 
     render.resolve()
     await vi.waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+  })
+
+  it('预渲染相邻页失败时，首个可见页绘制完成仍触发一次 rendered', async () => {
+    const firstRender = createDeferred()
+    const pages = [
+      createMockPage({ renderFactory: () => ({ cancel: vi.fn(), promise: firstRender.promise }) }),
+      createMockPage(),
+      createMockPage()
+    ]
+    const doc = createMockDocument(pages)
+    const error = new Error('第 2 页读取失败')
+    doc.getPage.mockImplementation((page) =>
+      page === 2 ? Promise.reject(error) : Promise.resolve(pages[page - 1])
+    )
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve(doc) })
+    const onRendered = vi.fn()
+    const onError = vi.fn()
+    app = createApp(VueOfficePdf, {
+      src: '/files/report.pdf',
+      options: { width: 400 },
+      onRendered,
+      onError
+    })
+    const instance = app.mount(container)
+    mockInnerViewport(container.querySelector('.vue-office-pdf'))
+
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(error))
+    await vi.waitFor(() => expect(container.querySelector('canvas[data-id="3"]')?.width).toBe(400))
+    expect(onRendered).not.toHaveBeenCalled()
+
+    firstRender.resolve()
+    await vi.waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+    expect(instance.numPages).toBe(3)
+    instance.scrollToPage(3)
+    expect(onRendered).toHaveBeenCalledTimes(1)
+  })
+
+  it('可见页绘制失败后，滚到已绘制的相邻页时触发 rendered', async () => {
+    const error = new Error('第 1 页绘制失败')
+    const page = createMockPage({ renderFactory: () => ({ cancel: vi.fn(), promise: Promise.reject(error) }) })
+    const doc = createMockDocument([page, createMockPage()])
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve(doc) })
+    const onRendered = vi.fn()
+    const onError = vi.fn()
+    app = createApp(VueOfficePdf, {
+      src: '/files/report.pdf',
+      options: { width: 400 },
+      onRendered,
+      onError
+    })
+    const instance = app.mount(container)
+    const scroller = container.querySelector('.vue-office-pdf')
+    mockInnerViewport(scroller)
+
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(error))
+    await vi.waitFor(() => expect(scroller.querySelector('canvas[data-id="2"]')?.width).toBe(400))
+    expect(onRendered).not.toHaveBeenCalled()
+
+    scroller.scrollTop = 640
+    scroller.dispatchEvent(new Event('scroll'))
+    await vi.waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+    expect(instance.currentPage).toBe(2)
+  })
+
+  it('旋转重绘时忽略已移除画布的相交记录', async () => {
+    const doc = createMockDocument([createMockPage()])
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve(doc) })
+    const onRendered = vi.fn()
+    app = createApp(VueOfficePdf, { src: '/files/report.pdf', options: { width: 400 }, onRendered })
+    const instance = app.mount(container)
+    const scroller = container.querySelector('.vue-office-pdf')
+    mockInnerViewport(scroller)
+    let top = window.innerHeight - 15
+    vi.mocked(scroller.getBoundingClientRect).mockImplementation(() => ({
+      width: 420, height: 500, top, bottom: top + 500
+    }))
+
+    await vi.waitFor(() => expect(scroller.querySelector('canvas')?.width).toBe(400))
+    const oldCanvas = scroller.querySelector('canvas')
+    expect(onRendered).not.toHaveBeenCalled()
+
+    instance.setRotation(90)
+    expect(oldCanvas.isConnected).toBe(false)
+    reportVisibleCanvas(oldCanvas)
+    expect(onRendered).not.toHaveBeenCalled()
+
+    await vi.waitFor(() => expect(scroller.querySelector('canvas')?.width).toBe(400))
+    top = 0
+    reportVisibleCanvas(scroller.querySelector('canvas'))
+    expect(onRendered).toHaveBeenCalledTimes(1)
   })
 
   it('滚动增量渲染不重复触发 rendered，同时更新 currentPage 并取消/释放离开视口的页面', async () => {
