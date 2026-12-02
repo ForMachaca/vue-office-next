@@ -1,5 +1,7 @@
 # vue-office-pdf-isolated
 
+English | [中文](./README.zh-CN.md)
+
 Vue 3 PDF preview component with a package-private PDF.js runtime.
 
 ## Runtime boundary
