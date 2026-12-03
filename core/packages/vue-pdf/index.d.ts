@@ -37,6 +37,7 @@ export interface VueOfficePdfExposed {
   getRotation: () => Ref<number>
   setRotation: (deg: number) => void
   scrollToPage: (page: number) => void
+  setCurrentPage: (page: number) => void
   rerender: () => void
   save: (fileName?: string) => void
 }

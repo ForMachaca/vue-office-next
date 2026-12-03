@@ -31,7 +31,7 @@ app.component('VueOfficePdf', VueOfficePdf)
 
 随包 Worker 和运行时资源在 Vite（含默认依赖预构建，无需配置 `optimizeDeps.exclude`，以及生产构建）、webpack 5，以及直接按包目录提供静态服务的浏览器原生 ESM 环境下可自动解析。纯 Rollup 4 与 esbuild 可直接打包本包的 ESM 入口而无需额外解析插件，但默认不会自动搬运 `new URL(..., import.meta.url)` 引用的静态资源——需借助资源插件，或将包内 `lib/compat/assets` 目录按对应相对路径一并部署到构建产物旁，确保运行时生成的 Worker 与资源 URL 可正常加载。本包面向浏览器运行时；若在 Node.js 中调用 PDF.js 子入口，需自行提供 PDF.js 依赖的浏览器全局对象（如 `DOMMatrix`、`ImageData`、`Path2D`，例如通过 `@napi-rs/canvas`），且加载随包 `file://` 资源时：默认子入口（`vue-office-pdf-isolated/pdfjs`）可提供自定义 `BinaryDataFactory` 或支持 `file://` 的 `fetch`，而 `compat` 子入口（`vue-office-pdf-isolated/compat/pdfjs`）会强制使用内置 `BinaryDataFactory`，需提供支持 `file://` 的 `fetch` 实现。
 
-组件支持 `src`、`requestOptions`、`staticFileUrl`、`options`、`defaultScale` 属性，支持 `rendered`/`error` 事件，并暴露 `numPages`、`currentPage`、`userScale`、`rotation`、`setScale`、`getScale`、`setRotation`、`getRotation`、`scrollToPage`、`rerender` 和 `save`。每份文档的 `rendered` 事件仅触发一次，只要有已渲染页面进入可见区域就会立即触发（包括未发生滚动或缩放、预览容器直接进入视口的场景）。
+组件支持 `src`、`requestOptions`、`staticFileUrl`、`options`、`defaultScale` 属性，支持 `rendered`/`error` 事件，并暴露 `numPages`、`currentPage`、`userScale`、`rotation`、`setScale`、`getScale`、`setRotation`、`getRotation`、`scrollToPage`、`setCurrentPage`、`rerender` 和 `save`。`setCurrentPage(page)` 不滚动地更新 `currentPage`，并清除 `scrollToPage` 留下的跳页定位；之后 `currentPage` 仍会随滚动与重排自动更新，适用于目标页已在视口内的场景。每份文档的 `rendered` 事件仅触发一次，只要有已渲染页面进入可见区域就会立即触发（包括未发生滚动或缩放、预览容器直接进入视口的场景）。
 
 需要时可通过 `options` 覆盖 PDF.js 的文档加载选项：
 

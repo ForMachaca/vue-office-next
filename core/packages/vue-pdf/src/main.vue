@@ -94,6 +94,7 @@ export default defineComponent({
         let lastObservedWidth = 0;
         let pageJump = null;
         let scrollFrame = 0;
+        let renderedViewport = null;
         const mountedPages = new Map();
         const measuredPageSizes = new Map();
 
@@ -531,11 +532,12 @@ export default defineComponent({
             emit('rendered');
         }
 
-        function renderVisiblePages() {
+        function renderVisiblePages(page) {
             if (!wrapperRef.value || !firstPageSize) {
                 return;
             }
             const viewport = getViewport();
+            renderedViewport = viewport;
             const [startIndex, endIndex] = getVisibleRange(viewport);
             const activeDocVersion = documentVersion;
             const activeLayoutVersion = layoutVersion;
@@ -583,7 +585,9 @@ export default defineComponent({
                     emit('error', error);
                 });
             }
-            if (!pageJump) {
+            if (page) {
+                currentPage.value = page;
+            } else if (!pageJump) {
                 currentPage.value = findPageAtOffset(Math.max(0, viewport.offset + viewport.height * 0.35));
             }
             emitRenderedIfReady(viewport);
@@ -760,6 +764,13 @@ export default defineComponent({
             }
         }
 
+        function renderIfViewportChanged() {
+            const { offset, height } = getViewport();
+            if (offset !== renderedViewport.offset || height !== renderedViewport.height) {
+                renderVisiblePages();
+            }
+        }
+
         function onScrollPdf() {
             if (scrollFrame) {
                 return;
@@ -767,7 +778,7 @@ export default defineComponent({
             scrollFrame = requestAnimationFrame(() => {
                 scrollFrame = 0;
                 if (!isUnmounted && firstPageSize) {
-                    renderVisiblePages();
+                    renderIfViewportChanged();
                 }
             });
         }
@@ -805,7 +816,7 @@ export default defineComponent({
                 lastObservedWidth = nextWidth;
                 rebuildPageOffsets();
             }
-            renderVisiblePages();
+            renderIfViewportChanged();
         }, 120);
 
         function getScale() {
@@ -835,15 +846,27 @@ export default defineComponent({
             relayoutAndRender({ preserveScroll: true });
         }
 
+        function clampPage(page) {
+            return Math.min(totalItems, Math.max(1, Math.trunc(page)));
+        }
+
         function scrollToPage(page) {
             if (!firstPageSize || !containerRef.value || !Number.isFinite(page)) {
                 return;
             }
-            const targetPage = Math.min(totalItems, Math.max(1, Math.trunc(page)));
+            const targetPage = clampPage(page);
             pageJump = { page: targetPage, offset: 0, target: null };
             alignPageJump();
             currentPage.value = targetPage;
             renderVisiblePages();
+        }
+
+        function setCurrentPage(page) {
+            if (!firstPageSize || !Number.isFinite(page)) {
+                return;
+            }
+            pageJump = null;
+            renderVisiblePages(clampPage(page));
         }
 
         function rerender() {
@@ -925,7 +948,8 @@ export default defineComponent({
             rotation: userRotation,
             getRotation,
             setRotation,
-            scrollToPage
+            scrollToPage,
+            setCurrentPage
         };
     }
 });

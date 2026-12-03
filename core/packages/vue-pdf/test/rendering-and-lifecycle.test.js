@@ -1,4 +1,4 @@
-import { createApp, h, nextTick, ref } from 'vue'
+import { createApp, h, nextTick, ref, watch } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import VueOfficePdf from '../src/main.vue'
 
@@ -1030,5 +1030,214 @@ describe('VueOfficePdf 渲染、缩放与生命周期', () => {
       expect(targetCanvas.style.top).toBe('3910px')
       expect(instance.currentPage).toBe(9)
     })
+  })
+
+  it('setCurrentPage 不滚动地按页数范围只写入指定页码，文档未就绪或页码非有限数时忽略', async () => {
+    const pages = Array.from({ length: 3 }, () => createMockPage())
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve(createMockDocument(pages)) })
+    const onRendered = vi.fn()
+    app = createApp(VueOfficePdf, { src: '/files/report.pdf', onRendered })
+    const instance = app.mount(container)
+    const scroller = container.querySelector('.vue-office-pdf')
+    mockInnerViewport(scroller)
+
+    instance.setCurrentPage(2)
+    expect(instance.currentPage).toBe(1)
+
+    await vi.waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+    const scrollerScroll = vi.spyOn(scroller, 'scrollBy')
+    const windowScroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+    const pageChanges = []
+    const stopWatch = watch(() => instance.currentPage, (page) => pageChanges.push(page), { flush: 'sync' })
+    instance.setCurrentPage(Number.NaN)
+    instance.setCurrentPage(Infinity)
+    instance.setCurrentPage(2.7)
+    instance.setCurrentPage(2)
+    instance.setCurrentPage(99)
+    instance.setCurrentPage(0)
+    stopWatch()
+    expect(pageChanges).toEqual([2, 3, 1])
+    expect(scroller.scrollTop).toBe(0)
+    expect(scrollerScroll).not.toHaveBeenCalled()
+    expect(windowScroll).not.toHaveBeenCalled()
+  })
+
+  it('setCurrentPage 以调用时的视口为基准，此前滚动的滞后 scroll 事件不覆盖当前页，实际滚动 1px 即恢复按视口计算', async () => {
+    const pages = Array.from({ length: 2 }, () => createMockPage({ width: 400, height: 600 }))
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve(createMockDocument(pages)) })
+    const onRendered = vi.fn()
+    app = createApp(VueOfficePdf, { src: '/files/short.pdf', onRendered })
+    const instance = app.mount(container)
+    const scroller = container.querySelector('.vue-office-pdf')
+    mockInnerViewport(scroller)
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+
+    await vi.waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+    scroller.scrollTop = 464
+    scroller.dispatchEvent(new Event('scroll'))
+    await nextFrame()
+    expect(instance.currentPage).toBe(1)
+    scroller.scrollTop = 465
+    scroller.dispatchEvent(new Event('scroll'))
+    await vi.waitFor(() => expect(instance.currentPage).toBe(2))
+
+    instance.scrollToPage(2)
+    instance.setScale(0.3)
+    instance.setCurrentPage(2)
+    expect(scroller.scrollTop).toBe(0)
+    scroller.dispatchEvent(new Event('scroll'))
+    await nextFrame()
+    expect(instance.currentPage).toBe(2)
+
+    // 0.45 倍时滚到 100px，第 2 页（280–550px）完整位于视口 70–570px 内，按视口计算为第 1 页
+    instance.setScale(0.45)
+    scroller.scrollTop = 100
+    instance.setCurrentPage(2)
+    scroller.dispatchEvent(new Event('scroll'))
+    await nextFrame()
+    expect(instance.currentPage).toBe(2)
+
+    scroller.scrollTop = 101
+    scroller.dispatchEvent(new Event('scroll'))
+    await vi.waitFor(() => expect(instance.currentPage).toBe(1))
+  })
+
+  it('rendered 回调中 setCurrentPage 后，尺寸未变的延迟 ResizeObserver 通知不覆盖当前页', async () => {
+    let resizeCallback = null
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb) {
+        resizeCallback = cb
+      }
+      observe() {}
+      disconnect() {}
+    })
+    const pages = Array.from({ length: 2 }, () => createMockPage({ width: 400, height: 600 }))
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve(createMockDocument(pages)) })
+    let instance
+    const onRendered = vi.fn(() => instance.setCurrentPage(2))
+    app = createApp(VueOfficePdf, { src: '/files/short.pdf', defaultScale: 0.3, onRendered })
+    instance = app.mount(container)
+    mockInnerViewport(container.querySelector('.vue-office-pdf'))
+
+    await vi.waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+    expect(instance.currentPage).toBe(2)
+    vi.useFakeTimers()
+    resizeCallback()
+    vi.advanceTimersByTime(150)
+    vi.useRealTimers()
+    expect(instance.currentPage).toBe(2)
+  })
+
+  it('内层容器跳页后缩小到同屏，setCurrentPage 清除跳页锚点，加宽重排时不跳回原页', async () => {
+    let resizeCallback = null
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb) {
+        resizeCallback = cb
+      }
+      observe() {}
+      disconnect() {}
+    })
+    const pages = Array.from({ length: 2 }, () => createMockPage({ width: 400, height: 600 }))
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve(createMockDocument(pages)) })
+    const onRendered = vi.fn()
+    app = createApp(VueOfficePdf, { src: '/files/short.pdf', onRendered })
+    const instance = app.mount(container)
+    const scroller = container.querySelector('.vue-office-pdf')
+    const wrapper = scroller.querySelector('.vue-office-pdf-wrapper')
+    const maxScrollTop = () => Math.max(0, 60 + (parseFloat(wrapper.style.height) || 0) - 500)
+    let width = 420
+    let scrollTop = 0
+    vi.spyOn(scroller, 'getBoundingClientRect').mockImplementation(() => ({ width, height: 500, top: 0, bottom: 500 }))
+    Object.defineProperties(scroller, {
+      clientWidth: { get: () => width },
+      clientHeight: { value: 500 },
+      scrollHeight: { get: () => 500 + maxScrollTop() },
+      scrollTop: {
+        get: () => (scrollTop = Math.min(scrollTop, maxScrollTop())),
+        set: (value) => { scrollTop = Math.max(0, Math.min(value, maxScrollTop())) }
+      }
+    })
+    scroller.scrollBy = ({ top }) => { scroller.scrollTop += top }
+
+    await vi.waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+    instance.scrollToPage(2)
+    expect(scroller.scrollTop).toBe(640)
+    instance.setScale(0.3)
+    expect(scroller.scrollTop).toBe(0)
+    expect(instance.currentPage).toBe(2)
+    instance.setCurrentPage(1)
+
+    vi.useFakeTimers()
+    width = 1220
+    resizeCallback()
+    vi.advanceTimersByTime(150)
+    vi.useRealTimers()
+
+    expect(scroller.scrollHeight).toBeGreaterThan(500)
+    expect(scroller.scrollTop).toBe(0)
+    expect(instance.currentPage).toBe(1)
+  })
+
+  it('外层滚动跳页后缩小到同屏，setCurrentPage 清除跳页锚点，加宽重排时外层只保持阅读位置', async () => {
+    let resizeCallback = null
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb) {
+        resizeCallback = cb
+      }
+      observe() {}
+      disconnect() {}
+    })
+    const pages = Array.from({ length: 3 }, () => createMockPage({ width: 400, height: 600 }))
+    pdfMocks.getDocument.mockReturnValue({ promise: Promise.resolve(createMockDocument(pages)) })
+    const onRendered = vi.fn()
+    app = createApp(VueOfficePdf, { src: '/files/outer.pdf', onRendered })
+    const instance = app.mount(container)
+    const scroller = container.querySelector('.vue-office-pdf')
+    const wrapper = scroller.querySelector('.vue-office-pdf-wrapper')
+    const viewerHeight = () => 60 + (parseFloat(wrapper.style.height) || 0)
+    const maxScrollTop = () => Math.max(0, viewerHeight() - 500)
+    let width = 420
+    let scrollTop = 0
+    container.style.overflowY = 'auto'
+    Object.defineProperties(container, {
+      clientHeight: { value: 500 },
+      scrollHeight: { get: viewerHeight },
+      scrollTop: {
+        get: () => (scrollTop = Math.min(scrollTop, maxScrollTop())),
+        set: (value) => { scrollTop = Math.max(0, Math.min(value, maxScrollTop())) }
+      }
+    })
+    container.scrollBy = ({ top }) => { container.scrollTop += top }
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({ top: 100, height: 500 })
+    vi.spyOn(scroller, 'getBoundingClientRect').mockImplementation(() => {
+      const top = 100 - container.scrollTop
+      return { width, top, height: viewerHeight(), bottom: top + viewerHeight() }
+    })
+    Object.defineProperties(scroller, {
+      clientWidth: { get: () => width },
+      clientHeight: { get: viewerHeight },
+      scrollHeight: { get: viewerHeight }
+    })
+    const windowScroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+
+    await vi.waitFor(() => expect(onRendered).toHaveBeenCalledTimes(1))
+    instance.scrollToPage(3)
+    expect(container.scrollTop).toBe(1250)
+    // 缩小后第 2、3 页（220–430、440–650px）均完整位于外层视口 180–680px 内
+    instance.setScale(0.35)
+    expect(container.scrollTop).toBe(210)
+    expect(instance.currentPage).toBe(3)
+    instance.setCurrentPage(2)
+
+    vi.useFakeTimers()
+    width = 460
+    resizeCallback()
+    vi.advanceTimersByTime(150)
+    vi.useRealTimers()
+
+    // 按第 1 页内相对位置保持阅读位置（228px），而非向旧锚点第 3 页对齐（273px）
+    expect(container.scrollTop).toBe(228)
+    expect(windowScroll).not.toHaveBeenCalled()
+    expect(instance.currentPage).toBe(2)
   })
 })
