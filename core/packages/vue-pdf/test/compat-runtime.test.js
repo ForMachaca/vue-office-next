@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const runtimeMocks = vi.hoisted(() => ({
-  globalWorkerOptions: {}
+  globalWorkerOptions: {},
+  installLegacyEsPolyfills: vi.fn()
+}))
+
+vi.mock('../src/runtime/legacy-es-polyfills.js', () => ({
+  installLegacyEsPolyfills: runtimeMocks.installLegacyEsPolyfills
 }))
 
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
@@ -40,10 +45,13 @@ describe('PDF.js compat runtime', () => {
     vi.unstubAllGlobals()
   })
 
-  it('复用 PDF.js runtime，并由 PDF.js 按文档加载随包 Worker', async () => {
+  it('复用 PDF.js runtime，懒执行 ES polyfill，并由 PDF.js 按文档加载随包 Worker', async () => {
+    expect(runtimeMocks.installLegacyEsPolyfills).not.toHaveBeenCalled()
+
     const first = await loadPdfjsLib()
     const second = await loadPdfjsLib()
 
+    expect(runtimeMocks.installLegacyEsPolyfills).toHaveBeenCalledTimes(1)
     expect(first).toBe(second)
     expect(runtimeMocks.globalWorkerOptions.workerSrc).toBe('/assets/pdf.worker.legacy.min.js')
     expect(runtimeMocks.globalWorkerOptions.workerPort).toBeUndefined()

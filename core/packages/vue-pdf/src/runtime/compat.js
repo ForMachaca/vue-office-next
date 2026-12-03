@@ -1,13 +1,35 @@
-import workerSrc from 'virtual:pdfjs-worker-url';
-import resourceUrls from 'virtual:pdfjs-resources';
+import { installLegacyEsPolyfills } from './legacy-es-polyfills.js';
+import { withDocumentOptions } from './document-options.js';
 
 let pdfjsLibPromise;
+let resourceUrlsPromise;
+
+function resolveAssetModule(mod) {
+    return typeof mod.default === 'function' ? mod.default() : mod.default;
+}
+
+function loadResourceUrls() {
+    if (!resourceUrlsPromise) {
+        resourceUrlsPromise = import('virtual:pdfjs-resources')
+            .then(resolveAssetModule)
+            .catch((error) => {
+                resourceUrlsPromise = null;
+                throw error;
+            });
+    }
+
+    return resourceUrlsPromise;
+}
 
 export class CompatBinaryDataFactory {
-    async fetch({ kind, filename }) {
-        const url = resourceUrls[kind][filename];
-        if (!url) {
+    async fetch({ kind, filename, urlOnly }) {
+        const resourceUrls = await loadResourceUrls();
+        const url = resourceUrls[kind]?.[filename];
+        if (typeof url !== 'string') {
             throw new Error(`Unknown PDF.js compat resource: ${kind}/${filename}`);
+        }
+        if (urlOnly) {
+            return url;
         }
 
         const response = await fetch(url);
@@ -20,7 +42,11 @@ export class CompatBinaryDataFactory {
 
 export function loadPdfjsLib() {
     if (!pdfjsLibPromise) {
-        pdfjsLibPromise = import('pdfjs-dist/legacy/build/pdf.mjs').then((pdfjsLib) => {
+        installLegacyEsPolyfills();
+        pdfjsLibPromise = Promise.all([
+            import('pdfjs-dist/legacy/build/pdf.mjs'),
+            import('virtual:pdfjs-worker-url').then(resolveAssetModule)
+        ]).then(([pdfjsLib, workerSrc]) => {
             pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
             return pdfjsLib;
         }).catch((error) => {
@@ -33,13 +59,12 @@ export function loadPdfjsLib() {
 }
 
 export function createDocumentOptions(options) {
-    return {
-        ...options,
+    return withDocumentOptions(options, {
         cMapUrl: null,
         cMapPacked: true,
         standardFontDataUrl: null,
         wasmUrl: null,
         useWorkerFetch: false,
         BinaryDataFactory: CompatBinaryDataFactory
-    };
+    });
 }

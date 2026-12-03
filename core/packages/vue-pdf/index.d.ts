@@ -1,4 +1,16 @@
 import type { App, DefineComponent, Ref } from 'vue'
+export { loadPdfjs, getDocument } from './pdfjs.js'
+export type {
+  IsolatedPdfjsLib,
+  PdfjsDocumentInitParameters,
+  PdfjsDocumentLoadingTask,
+  PdfjsDocumentProxy,
+  PdfjsDocumentSource,
+  PdfjsPageProxy,
+  PdfjsPageViewport,
+  PdfjsRenderTask,
+  ReadonlyPdfjsWorkerOptions
+} from './pdfjs.js'
 
 export interface VueOfficePdfProps {
   src: string | ArrayBuffer | Blob

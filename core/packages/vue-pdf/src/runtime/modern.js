@@ -1,10 +1,16 @@
+import { withDocumentOptions } from './document-options.js';
+
 let pdfjsLibPromise;
 let resourceUrlsPromise;
+
+function resolveAssetModule(mod) {
+    return typeof mod.default === 'function' ? mod.default() : mod.default;
+}
 
 function loadResourceUrls() {
     if (!resourceUrlsPromise) {
         resourceUrlsPromise = import('virtual:pdfjs-resources')
-            .then((mod) => mod.default)
+            .then(resolveAssetModule)
             .catch((error) => {
                 resourceUrlsPromise = null;
                 throw error;
@@ -42,8 +48,8 @@ export function loadPdfjsLib() {
     if (!pdfjsLibPromise) {
         pdfjsLibPromise = Promise.all([
             import('pdfjs-dist/legacy/build/pdf.mjs'),
-            import('virtual:pdfjs-worker-url')
-        ]).then(([pdfjsLib, { default: workerSrc }]) => {
+            import('virtual:pdfjs-worker-url').then(resolveAssetModule)
+        ]).then(([pdfjsLib, workerSrc]) => {
             pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
             return pdfjsLib;
         }).catch((error) => {
@@ -60,9 +66,8 @@ export function createDocumentOptions(options) {
         return options;
     }
 
-    return {
-        ...options,
+    return withDocumentOptions(options, {
         useWorkerFetch: false,
         BinaryDataFactory: ModernBinaryDataFactory
-    };
+    });
 }

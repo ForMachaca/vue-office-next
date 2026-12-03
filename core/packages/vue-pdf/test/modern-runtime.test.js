@@ -61,21 +61,21 @@ describe('PDF.js modern runtime', () => {
       BinaryDataFactory: class CustomBinaryDataFactory {}
     }
 
-    expect(createDocumentOptions({ url: '/files/report.pdf' })).toEqual({
+    expect(createDocumentOptions({ url: '/files/report.pdf' })).toEqual(expect.objectContaining({
       url: '/files/report.pdf',
       useWorkerFetch: false,
       BinaryDataFactory: ModernBinaryDataFactory
-    })
+    }))
     expect(createDocumentOptions({
       url: '/files/report.pdf',
       wasmUrl: '/host/wasm/',
       useWorkerFetch: true
-    })).toEqual({
+    })).toEqual(expect.objectContaining({
       url: '/files/report.pdf',
       wasmUrl: '/host/wasm/',
       useWorkerFetch: false,
       BinaryDataFactory: ModernBinaryDataFactory
-    })
+    }))
     expect(createDocumentOptions(fullyCustomOptions)).toBe(fullyCustomOptions)
     expect(createDocumentOptions(factoryOptions)).toBe(factoryOptions)
   })

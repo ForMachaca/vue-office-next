@@ -9,16 +9,24 @@ describe('VueOfficePdf 发布契约', () => {
     )
 
     expect(packageJson.name).toBe('vue-office-pdf-isolated')
-    expect(packageJson.version).toBe('0.0.8')
+    expect(packageJson.version).toBe('0.0.9')
     expect(packageJson.type).toBe('module')
     expect(packageJson.exports).toEqual({
       '.': {
         types: './lib/index.d.ts',
         import: './lib/index.js'
       },
+      './pdfjs': {
+        types: './lib/pdfjs.d.ts',
+        import: './lib/pdfjs.js'
+      },
       './compat': {
         types: './lib/compat/index.d.ts',
         import: './lib/compat/index.js'
+      },
+      './compat/pdfjs': {
+        types: './lib/compat/pdfjs.d.ts',
+        import: './lib/compat/pdfjs.js'
       }
     })
     expect(packageJson.peerDependencies).toEqual({
